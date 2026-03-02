@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Mr. Z's Global Chat</title>
+    <style>
+        /* Copy all your CSS here */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', sans-serif;
+        }
+        body {
+            background: #0b0b0b;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .chat-container {
+            width: 100%;
+            max-width: 800px;
+            height: 90vh;
+            background: #0a0a0a;
+            border-radius: 32px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid #2c2c2c;
+        }
+        .chat-header {
+            padding: 20px 24px;
+            background: #000000;
+            border-bottom: 1px solid #2a2a2a;
+            text-align: center;
+        }
+        .chat-header h2 {
+            color: #e0e0e0;
+            font-size: 1.7rem;
+        }
+        .chat-header h2 span {
+            font-weight: 600;
+            color: #f0f0f0;
+        }
+        .messages-area {
+            flex: 1;
+            padding: 24px 20px;
+            overflow-y: auto;
+            background: #0c0c0c;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .message {
+            max-width: 80%;
+            padding: 12px 18px;
+            border-radius: 24px;
+            background: #1f1f1f;
+            color: #dedede;
+            border: 1px solid #3a3a3a;
+            align-self: flex-start;
+        }
+        .message.own-message {
+            background: #2b2b2b;
+            border-color: #6a6a6a;
+            align-self: flex-end;
+        }
+        .message-header {
+            font-size: 0.75rem;
+            margin-bottom: 5px;
+            color: #b0b0b0;
+        }
+        .input-row {
+            background: #0a0a0a;
+            border-top: 1px solid #2c2c2c;
+            padding: 18px 20px;
+            display: flex;
+            gap: 14px;
+        }
+        #messageInput {
+            flex: 1;
+            background: #1b1b1b;
+            border: 1px solid #3d3d3d;
+            border-radius: 40px;
+            padding: 16px 22px;
+            color: #e5e5e5;
+            outline: none;
+        }
+        #sendBtn {
+            background: #1f1f1f;
+            border: 1px solid #4a4a4a;
+            color: #dddddd;
+            padding: 12px 28px;
+            border-radius: 50px;
+            cursor: pointer;
+        }
+        .name-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 999;
+        }
+        .name-modal {
+            background: #121212;
+            border: 1px solid #3f3f3f;
+            border-radius: 48px;
+            padding: 36px 32px;
+            width: 90%;
+            max-width: 400px;
+            text-align: center;
+        }
+        .name-modal h3 {
+            color: #e2e2e2;
+            font-size: 2rem;
+            margin-bottom: 24px;
+        }
+        .name-modal input {
+            width: 100%;
+            background: #1f1f1f;
+            border: 1px solid #4b4b4b;
+            border-radius: 60px;
+            padding: 18px 22px;
+            color: #f0f0f0;
+            margin-bottom: 28px;
+        }
+        .name-modal button {
+            background: #2d2d2d;
+            border: 1px solid #6a6a6a;
+            color: #f4f4f4;
+            padding: 14px 40px;
+            border-radius: 60px;
+            cursor: pointer;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+    <div id="nameOverlay" class="name-overlay">
+        <div class="name-modal">
+            <h3>👤 <span>Mr. Z</span></h3>
+            <input type="text" id="usernameInput" placeholder="your name" maxlength="30">
+            <input type="text" id="roomInput" placeholder="room name (e.g. family, friends)" value="global-chat">
+            <button id="enterChatBtn">enter global chat</button>
+        </div>
+    </div>
+
+    <div class="chat-container" id="chatUI" style="display: none;">
+        <div class="chat-header">
+            <h2>⚡ <span>Mr. Z's</span> Global Chat ⚡</h2>
+        </div>
+        <div class="messages-area" id="messagesArea"></div>
+        <div class="input-row">
+            <input type="text" id="messageInput" placeholder="type your message...">
+            <button id="sendBtn">send</button>
+        </div>
+    </div>
+
+    <!-- PeerJS library for P2P communication -->
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <script>
+        let myName = '';
+        let roomId = '';
+        let peer;
+        let conn;
+        let allConnections = [];
+        let allMessages = [];
+
+        const nameOverlay = document.getElementById('nameOverlay');
+        const chatUI = document.getElementById('chatUI');
+        const usernameInput = document.getElementById('usernameInput');
+        const roomInput = document.getElementById('roomInput');
+        const enterBtn = document.getElementById('enterChatBtn');
+        const messagesArea = document.getElementById('messagesArea');
+        const messageInput = document.getElementById('messageInput');
+        const sendBtn = document.getElementById('sendBtn');
+
+        // Generate unique peer ID
+        function generatePeerId() {
+            return 'peer_' + Math.random().toString(36).substring(2, 15);
+        }
+
+        function addMessageToUI(msg) {
+            const messageDiv = document.createElement('div');
+            messageDiv.classList.add('message');
+            if (msg.name === myName) {
+                messageDiv.classList.add('own-message');
+            }
+            
+            const headerSpan = document.createElement('div');
+            headerSpan.className = 'message-header';
+            headerSpan.textContent = `${msg.name} · ${new Date(msg.time).toLocaleTimeString()}`;
+            
+            const contentSpan = document.createElement('div');
+            contentSpan.className = 'message-content';
+            contentSpan.textContent = msg.text;
+            
+            messageDiv.appendChild(headerSpan);
+            messageDiv.appendChild(contentSpan);
+            messagesArea.appendChild(messageDiv);
+            messagesArea.scrollTop = messagesArea.scrollHeight;
+        }
+
+        function broadcastMessage(msg) {
+            // Send to all connected peers
+            allConnections.forEach(connection => {
+                if (connection.open) {
+                    connection.send(msg);
+                }
+            });
+        }
+
+        function connectToRoom(roomId, userName) {
+            // Create a peer with random ID
+            peer = new Peer(generatePeerId());
+            
+            peer.on('open', function(id) {
+                console.log('My peer ID is: ' + id);
+                
+                // Connect to the room (using peer ID as room)
+                // In PeerJS, we need to know other peers. For demo, we'll use a fixed room master
+                // For real use, you'd need a signaling server. This is simplified.
+                
+                // Instead, we'll use a "room master" approach
+                // For simplicity, let's use localStorage to share peer IDs
+                // This is a hack - in production use a proper signaling server
+                
+                // Store our ID in room
+                let roomPeers = JSON.parse(localStorage.getItem('room_' + roomId) || '[]');
+                roomPeers.push({ id: id, name: userName });
+                localStorage.setItem('room_' + roomId, JSON.stringify(roomPeers));
+                
+                // Connect to existing peers
+                roomPeers.forEach(peerInfo => {
+                    if (peerInfo.id !== id) {
+                        const connection = peer.connect(peerInfo.id);
+                        setupConnection(connection);
+                    }
+                });
+                
+                // Listen for new connections
+                peer.on('connection', function(connection) {
+                    setupConnection(connection);
+                });
+            });
+        }
+
+        function setupConnection(connection) {
+            connection.on('open', function() {
+                allConnections.push(connection);
+                
+                // Send join message
+                connection.send({
+                    type: 'join',
+                    name: myName,
+                    time: Date.now()
+                });
+            });
+            
+            connection.on('data', function(data) {
+                if (data.type === 'message') {
+                    addMessageToUI(data);
+                    allMessages.push(data);
+                } else if (data.type === 'join') {
+                    const joinMsg = {
+                        name: '⚙️ system',
+                        text: `${data.name} joined the chat`,
+                        time: Date.now()
+                    };
+                    addMessageToUI(joinMsg);
+                }
+            });
+            
+            connection.on('close', function() {
+                allConnections = allConnections.filter(c => c !== connection);
+            });
+        }
+
+        enterBtn.addEventListener('click', function() {
+            const name = usernameInput.value.trim();
+            const room = roomInput.value.trim() || 'global-chat';
+            
+            if (!name) {
+                alert('Please enter your name');
+                return;
+            }
+            
+            myName = name;
+            roomId = room;
+            
+            nameOverlay.style.display = 'none';
+            chatUI.style.display = 'flex';
+            
+            connectToRoom(roomId, myName);
+        });
+
+        sendBtn.addEventListener('click', function() {
+            const text = messageInput.value.trim();
+            if (!text) return;
+            
+            const msg = {
+                type: 'message',
+                name: myName,
+                text: text,
+                time: Date.now()
+            };
+            
+            addMessageToUI(msg);
+            broadcastMessage(msg);
+            
+            messageInput.value = '';
+        });
+
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendBtn.click();
+            }
+        });
+    </script>
+</body>
+</html>
